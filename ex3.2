@@ -1,0 +1,184 @@
+import org.springframework.context.annotation.*;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.orm.hibernate5.*;
+import org.hibernate.*;
+import org.springframework.stereotype.*;
+import org.springframework.beans.factory.annotation.*;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import javax.persistence.*;
+import javax.sql.DataSource;
+import java.util.*;
+
+
+// ------------------- CONFIGURATION -------------------
+@Configuration
+@ComponentScan(basePackages = "app")
+@EnableTransactionManagement
+class AppConfig {
+
+    @Bean
+    public DataSource dataSource() {
+        DriverManagerDataSource ds = new DriverManagerDataSource();
+        ds.setDriverClassName("com.mysql.cj.jdbc.Driver");
+        ds.setUrl("jdbc:mysql://localhost:3306/nimbusdb");
+        ds.setUsername("root");
+        ds.setPassword("password");
+        return ds;
+    }
+
+    @Bean
+    public LocalSessionFactoryBean sessionFactory() {
+        LocalSessionFactoryBean factory = new LocalSessionFactoryBean();
+        factory.setDataSource(dataSource());
+        factory.setPackagesToScan("app");
+        Properties props = new Properties();
+        props.put("hibernate.dialect", "org.hibernate.dialect.MySQL8Dialect");
+        props.put("hibernate.hbm2ddl.auto", "update");
+        props.put("hibernate.show_sql", "true");
+        factory.setHibernateProperties(props);
+        return factory;
+    }
+
+    @Bean
+    public HibernateTransactionManager transactionManager(SessionFactory sessionFactory) {
+        return new HibernateTransactionManager(sessionFactory);
+    }
+}
+
+// ------------------- MODEL CLASSES -------------------
+@Entity
+@Table(name = "Student")
+class Student {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private int id;
+    private String name;
+
+    public Student() {}
+    public Student(String name) { this.name = name; }
+    public String getName() { return name; }
+    public void setName(String n) { name = n; }
+}
+
+@Entity
+@Table(name = "Account")
+class Account {
+    @Id
+    private int accountId;
+    private String name;
+    private double balance;
+
+    public Account() {}
+    public Account(int id, String n, double b) {
+        this.accountId = id; this.name = n; this.balance = b;
+    }
+    public int getAccountId() { return accountId; }
+    public double getBalance() { return balance; }
+    public void setBalance(double b) { balance = b; }
+    public String getName() { return name; }
+}
+
+@Entity
+@Table(name = "TransactionRecord")
+class TransactionRecord {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private int id;
+    private int fromAccount;
+    private int toAccount;
+    private double amount;
+
+    public TransactionRecord() {}
+    public TransactionRecord(int f, int t, double a) {
+        this.fromAccount = f; this.toAccount = t; this.amount = a;
+    }
+}
+
+// ------------------- DAO LAYER -------------------
+@Repository
+class StudentDAO {
+    @Autowired private SessionFactory sessionFactory;
+    public void save(Student s) { sessionFactory.getCurrentSession().save(s); }
+    public List<Student> listAll() {
+        return sessionFactory.getCurrentSession()
+                .createQuery("from Student", Student.class).list();
+    }
+}
+
+@Repository
+class AccountDAO {
+    @Autowired private SessionFactory sessionFactory;
+    public Account get(int id) { return sessionFactory.getCurrentSession().get(Account.class, id); }
+    public void update(Account a) { sessionFactory.getCurrentSession().update(a); }
+    public void save(Account a) { sessionFactory.getCurrentSession().save(a); }
+}
+
+// ------------------- SERVICE LAYER -------------------
+@Service
+class StudentService {
+    @Autowired private StudentDAO dao;
+    @Transactional
+    public void addStudent(Student s) { dao.save(s); }
+    @Transactional(readOnly = true)
+    public void showAll() {
+        for (Student s : dao.listAll()) System.out.println("Student: " + s.getName());
+    }
+}
+
+@Service
+class BankingService {
+    @Autowired private AccountDAO dao;
+    @Autowired private SessionFactory sessionFactory;
+
+    @Transactional
+    public void transfer(int fromId, int toId, double amount) {
+        Account from = dao.get(fromId);
+        Account to = dao.get(toId);
+        if (from.getBalance() < amount) throw new RuntimeException("Insufficient balance!");
+
+        from.setBalance(from.getBalance() - amount);
+        to.setBalance(to.getBalance() + amount);
+
+        dao.update(from);
+        dao.update(to);
+        sessionFactory.getCurrentSession().save(new TransactionRecord(fromId, toId, amount));
+        System.out.println("Transferred " + amount + " from " + from.getName() + " to " + to.getName());
+    }
+}
+
+// ------------------- MAIN APPLICATION -------------------
+public class SpringHibernateApp {
+    public static void main(String[] args) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(AppConfig.class);
+
+        StudentService studentService = context.getBean(StudentService.class);
+        BankingService bankingService = context.getBean(BankingService.class);
+        AccountDAO accountDAO = context.getBean(AccountDAO.class);
+
+        // --- PART A: Dependency Injection Example ---
+        System.out.println("\n--- Spring Dependency Injection ---");
+        studentService.addStudent(new Student("Alice"));
+        studentService.addStudent(new Student("Bob"));
+        studentService.showAll();
+
+        // --- PART B: Hibernate CRUD ---
+        System.out.println("\n--- Hibernate CRUD Operations ---");
+        Session session = context.getBean(SessionFactory.class).getCurrentSession();
+        session.beginTransaction();
+        accountDAO.save(new Account(1, "John", 5000));
+        accountDAO.save(new Account(2, "Mary", 3000));
+        session.getTransaction().commit();
+        System.out.println("Accounts added successfully.");
+
+        // --- PART C: Transaction Management ---
+        System.out.println("\n--- Spring + Hibernate Transaction Management ---");
+        try {
+            bankingService.transfer(1, 2, 1500);
+        } catch (Exception e) {
+            System.out.println("Transaction failed: " + e.getMessage());
+        }
+
+        context.close();
+    }
+}
