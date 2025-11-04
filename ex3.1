@@ -1,0 +1,173 @@
+import java.io.*;
+import java.sql.*;
+import javax.servlet.*;
+import javax.servlet.http.*;
+
+public class CombinedServlet extends HttpServlet {
+    private static final String DB_URL = "jdbc:mysql://localhost:3306/nimbusdb";
+    private static final String DB_USER = "root";
+    private static final String DB_PASS = "password";
+
+    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+        throws ServletException, IOException {
+
+        response.setContentType("text/html");
+        PrintWriter out = response.getWriter();
+
+        String action = request.getParameter("action");
+
+        if (action == null) {
+            showHome(out);
+            return;
+        }
+
+        switch (action) {
+            case "employee":
+                showEmployeeForm(out);
+                break;
+            case "attendance":
+                showAttendanceForm(out);
+                break;
+            case "listEmployees":
+                displayEmployees(out, request.getParameter("empid"));
+                break;
+            default:
+                showHome(out);
+        }
+    }
+
+    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+        throws ServletException, IOException {
+
+        response.setContentType("text/html");
+        PrintWriter out = response.getWriter();
+        String action = request.getParameter("action");
+
+        if ("login".equals(action)) {
+            handleLogin(request, out);
+        } else if ("attendance".equals(action)) {
+            handleAttendance(request, out);
+        } else {
+            showHome(out);
+        }
+    }
+
+    private void showHome(PrintWriter out) {
+        out.println("<h2>Welcome to Nimbus Web Portal</h2>");
+        out.println("<ul>");
+        out.println("<li><a href='?action=login'>Login</a></li>");
+        out.println("<li><a href='?action=employee'>View Employees</a></li>");
+        out.println("<li><a href='?action=attendance'>Submit Attendance</a></li>");
+        out.println("</ul>");
+    }
+
+    private void handleLogin(HttpServletRequest request, PrintWriter out) {
+        String user = request.getParameter("username");
+        String pass = request.getParameter("password");
+
+        if ("admin".equals(user) && "1234".equals(pass)) {
+            out.println("<h3>Welcome, " + user + "!</h3>");
+        } else {
+            out.println("<h3>Invalid credentials. Try again.</h3>");
+            showLoginForm(out);
+        }
+    }
+
+    private void showLoginForm(PrintWriter out) {
+        out.println("<h2>User Login</h2>");
+        out.println("<form method='post'>");
+        out.println("<input type='hidden' name='action' value='login'>");
+        out.println("Username: <input type='text' name='username'><br><br>");
+        out.println("Password: <input type='password' name='password'><br><br>");
+        out.println("<input type='submit' value='Login'>");
+        out.println("</form>");
+    }
+
+    private void showEmployeeForm(PrintWriter out) {
+        out.println("<h2>Employee Search</h2>");
+        out.println("<form method='get'>");
+        out.println("<input type='hidden' name='action' value='listEmployees'>");
+        out.println("Enter Employee ID: <input type='text' name='empid'>");
+        out.println("<input type='submit' value='Search'>");
+        out.println("</form>");
+        out.println("<br><a href='?action=listEmployees'>View All Employees</a>");
+    }
+
+    private void displayEmployees(PrintWriter out, String empId) {
+        try {
+            Class.forName("com.mysql.cj.jdbc.Driver");
+            Connection con = DriverManager.getConnection(DB_URL, DB_USER, DB_PASS);
+
+            Statement st = con.createStatement();
+            ResultSet rs;
+
+            if (empId != null && !empId.isEmpty()) {
+                rs = st.executeQuery("SELECT * FROM Employee WHERE EmpID=" + empId);
+            } else {
+                rs = st.executeQuery("SELECT * FROM Employee");
+            }
+
+            out.println("<h3>Employee Records</h3>");
+            out.println("<table border='1'><tr><th>EmpID</th><th>Name</th><th>Salary</th></tr>");
+            while (rs.next()) {
+                out.println("<tr><td>" + rs.getInt(1) + "</td><td>" +
+                    rs.getString(2) + "</td><td>" + rs.getDouble(3) + "</td></tr>");
+            }
+            out.println("</table>");
+            con.close();
+
+        } catch (Exception e) {
+            out.println("Error: " + e.getMessage());
+        }
+    }
+
+    private void showAttendanceForm(PrintWriter out) {
+        out.println("<h2>Student Attendance Form</h2>");
+        out.println("<form method='post'>");
+        out.println("<input type='hidden' name='action' value='attendance'>");
+        out.println("Student ID: <input type='text' name='studentId'><br><br>");
+        out.println("Date: <input type='date' name='date'><br><br>");
+        out.println("Status: <select name='status'>");
+        out.println("<option value='Present'>Present</option>");
+        out.println("<option value='Absent'>Absent</option>");
+        out.println("</select><br><br>");
+        out.println("<input type='submit' value='Submit Attendance'>");
+        out.println("</form>");
+    }
+
+    private void handleAttendance(HttpServletRequest request, PrintWriter out) {
+        String id = request.getParameter("studentId");
+        String date = request.getParameter("date");
+        String status = request.getParameter("status");
+
+        try {
+            Class.forName("com.mysql.cj.jdbc.Driver");
+            Connection con = DriverManager.getConnection(DB_URL, DB_USER, DB_PASS);
+
+            PreparedStatement ps = con.prepareStatement(
+                "INSERT INTO Attendance(StudentID, Date, Status) VALUES (?, ?, ?)");
+            ps.setString(1, id);
+            ps.setString(2, date);
+            ps.setString(3, status);
+            ps.executeUpdate();
+
+            out.println("<h3>Attendance Recorded Successfully!</h3>");
+            out.println("<a href='?action=attendance'>Back</a>");
+            con.close();
+
+        } catch (Exception e) {
+            out.println("Error: " + e.getMessage());
+        }
+    }
+}
+<web-app>
+    <servlet>
+        <servlet-name>CombinedServlet</servlet-name>
+        <servlet-class>CombinedServlet</servlet-class>
+    </servlet>
+
+    <servlet-mapping>
+        <servlet-name>CombinedServlet</servlet-name>
+        <url-pattern>/CombinedServlet</url-pattern>
+    </servlet-mapping>
+</web-app>
